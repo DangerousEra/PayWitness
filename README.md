@@ -53,9 +53,25 @@ npm run dev
 
 Open http://localhost:3000. Sign in with the seed password and one of `meera` (vendor manager), `ravi` (clerk), `anita` (approver), `vikram` or `neha` (controller), or `sam` (admin). Sign out to switch roles. API docs are at http://127.0.0.1:8000/docs.
 
-## Docker API
+## Docker Compose
 
-Set `DB_PASSWORD`, `JWT_SECRET` and `SEED_PASSWORD` in your shell, then run `docker compose up --build`. The API binds to localhost port 8000. Run `python seed.py` from a local environment with `httpx` installed and the same `SEED_PASSWORD`. Run the dashboard locally as above. Use a URL-safe database password for the Compose connection string.
+Set `DB_PASSWORD`, `JWT_SECRET` and `SEED_PASSWORD` in your shell. Use a URL-safe database password and a JWT secret of at least 32 characters. Then run
+
+```powershell
+docker compose up --build -d --wait
+```
+
+Open http://localhost:3000. The Scenario Lab works immediately. The API is available at http://127.0.0.1:8000/docs. To populate the workspace, run `python seed.py` with `httpx` installed and the same `SEED_PASSWORD`. Seed once per fresh database.
+
+The frontend is built with `API_URL=http://api:8000` so its server-side rewrites reach the API over the Compose network. `WEB_PORT` and `API_PORT` can override the host ports. If you change the API host in the build arguments, rebuild the frontend.
+
+For a disposable integration test, run
+
+```powershell
+python scripts/compose_smoke.py
+```
+
+The script requires Docker Compose v2 and a running Docker daemon. It creates a uniquely named test project, checks the frontend proxy, PostgreSQL, image metadata, audit anchor and blocked execution across a restart, then removes that test project's volumes and images. Normal `docker compose down` retains the application's named volumes. Avoid `down --volumes` if you need the data.
 
 ## Checks and limits
 

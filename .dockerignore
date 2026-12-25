@@ -1,6 +1,8 @@
 .git
 .env
 .env.*
+**/.env
+**/.env.*
 .venv
 .deps
 .paperclip-data
@@ -12,5 +14,6 @@
 **/.next
 *.db
 *.db-*
+*.sqlite*
 anchor.json*
 tests
