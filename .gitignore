@@ -1,0 +1,13 @@
+.venv/
+.deps/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+anchor.json
+anchor.json.tmp
+web/node_modules/
+web/.next/
+.env
+.paperclip-data/
+.paperclip-tools/

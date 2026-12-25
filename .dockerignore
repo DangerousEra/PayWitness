@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+.venv
+.deps
+.paperclip-data
+.paperclip-tools
+**/__pycache__
+**/*.pyc
+.pytest_cache
+**/node_modules
+**/.next
+*.db
+*.db-*
+anchor.json*
+tests
