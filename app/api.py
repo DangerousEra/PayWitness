@@ -210,6 +210,8 @@ def decide(pid, all_events=None):
     # changes occur. Pending payments continue to use the current evidence.
     for index, event in enumerate(all_events):
         if event.type == "payment_executed" and event.data.get("payment") == pid:
+            if "decision" in event.data:
+                return event.data["decision"]
             all_events = all_events[:index + 1]
             break
     changes, registry = {}, {}
@@ -249,6 +251,9 @@ def release(pid: str, user=Depends(current)):
             raise HTTPException(409, "This decision was already released")
         involved = {e.actor for e in mine} | {e.actor for e in all_events
                     if e.type == "bank_changed" and e.vendor == mine[0].vendor}
+        changes = {e.id for e in all_events if e.type == "bank_changed" and e.vendor == mine[0].vendor}
+        involved.update(e.actor for e in all_events if e.type == "bank_change_verified"
+                        and e.vendor == mine[0].vendor and e.data.get("change") in changes)
         rules = {f["rule"] for f in result["findings"]}
         if result["action"] != "REVIEW" or user[0] in involved or rules & NO_RELEASE:
             raise HTTPException(403, "Release not allowed")
@@ -271,7 +276,7 @@ def execute(pid: str, user=Depends(current)):
         if result["action"] != "ALLOW" and not released:
             log("payment_blocked", user, mine[0].vendor, payment=pid, rules=sorted(rules))
             raise HTTPException(409, result)
-        log("payment_executed", user, mine[0].vendor, payment=pid)
+        log("payment_executed", user, mine[0].vendor, payment=pid, decision=result)
     return {"executed": True, "simulated": True}
 
 @app.get("/payments")
@@ -314,7 +319,11 @@ def vendors(user=Depends(current)):
 @app.get("/payments/{pid}/timeline")
 def timeline(pid: str, user=Depends(current)):
     all_events, mine = find(pid)
-    cited = {i for f in decide(pid)["findings"] for i in f["events"]}
+    for index, event in enumerate(all_events):
+        if event.type == "payment_executed" and event.data.get("payment") == pid:
+            all_events = all_events[:index + 1]
+            break
+    cited = {i for f in decide(pid, all_events)["findings"] for i in f["events"]}
     return [{"id": e.id, "ts": e.ts, "type": e.type, "actor": e.actor, "role": e.role}
             for e in all_events
             if e.id in cited or e.data.get("payment") == pid or e.vendor == mine[0].vendor]

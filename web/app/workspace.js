@@ -52,7 +52,7 @@ export default function Page() {
     setSel(p); setCited([]);
     setEvents(await api(`/payments/${p.payment}/timeline`, {}, t));
   }
-  async function load(t = token, activeRole = role) {
+  async function load(t = token, activeRole = role, preferred = sel?.payment) {
     const [rows, vendorRows, auditStatus] = await Promise.all([
       api("/payments", {}, t),
       api("/vendors", {}, t),
@@ -61,7 +61,7 @@ export default function Page() {
     setList(rows);
     setVendors(vendorRows);
     setAudit(auditStatus);
-    const next = rows.find(r => r.payment === sel?.payment) || rows[0];
+    const next = rows.find(r => r.payment === preferred) || rows[0];
     if (next) await open(next, t);
     else { setSel(null); setEvents([]); }
   }
@@ -73,7 +73,7 @@ export default function Page() {
   });
   const operations = role === "vendor_manager" ? ["Create vendor", "Change account"]
     : role === "controller" ? ["Verify account"]
-    : role === "clerk" ? ["Create payment"] : role === "admin" ? ["Change approval rule"] : [];
+    : role === "clerk" ? ["Create vendor", "Create payment"] : role === "admin" ? ["Change approval rule"] : [];
   async function submitOperation(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -87,9 +87,9 @@ export default function Page() {
       : ["/payments", "POST", { vendor, amount: Number(data.get("amount")) }];
     setMsg("");
     try {
-      await api(url, { method, body: JSON.stringify(body) });
+      const response = await api(url, { method, body: JSON.stringify(body) });
       setMsg(`${operation} completed.`);
-      await load();
+      await load(token, role, response.payment || sel?.payment);
     } catch (error) { setMsg(error.message); }
   }
   function signOut() {
@@ -139,7 +139,7 @@ export default function Page() {
           </form>}
         </div>}
         <p role="alert" className="my-2">{msg}</p>
-        {list.length === 0 && <p className="mt-3">No payments yet. Run seed.py.</p>}
+        {list.length === 0 && <p className="mt-3">No payments yet.</p>}
         {list.map(p => (
           <button key={p.payment} onClick={run(() => open(p))}
             className={`mt-2 block w-full border-l-4 bg-white p-3 text-left ${tone[p.action]} ${sel?.payment === p.payment ? "ring-2 ring-slate-800" : ""}`}>

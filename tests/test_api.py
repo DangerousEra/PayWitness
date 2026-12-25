@@ -87,8 +87,38 @@ def test_executed_decision_remains_historical():
     result = c.get(f"/payments/{pid}/decision", headers=clerk).json()
     assert result["action"] == "ALLOW"
     assert result["approval_count"] == result["required_approvals"] == 1
+    timeline = c.get(f"/payments/{pid}/timeline", headers=clerk).json()
+    assert timeline[-1]["type"] == "payment_executed"
+    assert not any(e["type"] == "bank_changed" for e in timeline)
     vendors = c.get("/vendors", headers=clerk).json()
     assert vendors == [{"vendor": "V1", "verified": False}]
+
+def test_clerk_can_create_but_not_change_vendor():
+    clerk = auth("ravi")
+    assert c.post("/vendors/CLERK-VENDOR", json={"account": "GOOD1"}, headers=clerk).status_code == 200
+    assert c.put("/vendors/CLERK-VENDOR/account", json={"account": "OTHER1"}, headers=clerk).status_code == 403
+
+def test_executed_review_keeps_score_and_reasons_after_later_events(monkeypatch):
+    manager, controller, clerk = auth("meera"), auth("vikram"), auth("ravi")
+    assert c.post("/vendors/V1", json={"account": "GOOD1"}, headers=manager).status_code == 200
+    assert c.post("/vendors/V1/verify", json={"account": "GOOD1"}, headers=controller).status_code == 200
+    assert c.post("/policy/approval", json={"new_required": 1}, headers=auth("sam")).status_code == 200
+    pid = c.post("/payments", json={"vendor": "V1", "amount": 100}, headers=clerk).json()["payment"]
+    assert c.post(f"/payments/{pid}/approve", headers=auth("anita")).status_code == 200
+    before = c.get(f"/payments/{pid}/decision", headers=clerk).json()
+    assert before["action"] == "REVIEW" and before["score"] == 30
+    assert before["findings"][0]["rule"] == "RULE_WEAKENED"
+    assert c.post(f"/payments/{pid}/release", headers=auth("neha")).status_code == 200
+    assert c.post(f"/payments/{pid}/execute", headers=clerk).status_code == 200
+    assert c.put("/vendors/V1/account", json={"account": "NEW123"}, headers=manager).status_code == 200
+    assert c.post("/vendors/V1/verify", json={"account": "NEW123"}, headers=controller).status_code == 200
+    assert c.post("/policy/approval", json={"new_required": 3}, headers=auth("sam")).status_code == 200
+    assert c.get(f"/payments/{pid}/decision", headers=clerk).json() == before
+    assert next(p for p in c.get("/payments", headers=clerk).json() if p["payment"] == pid)["findings"] == before["findings"]
+    executed = next(e for e in api.events() if e.type == "payment_executed")
+    assert executed.data["decision"] == before
+    monkeypatch.setattr(api, "evaluate", lambda *args: pytest.fail("Executed decisions must use the snapshot"))
+    assert c.get(f"/payments/{pid}/decision", headers=clerk).json() == before
 
 def test_stronger_approval_policy_applies_to_new_payments():
     admin = auth("sam")
@@ -135,3 +165,17 @@ def test_review_requires_independent_release():
     assert c.post(f"/payments/{pid}/release", headers=independent).status_code == 409
     assert c.post(f"/payments/{pid}/execute", headers=clerk).status_code == 200
     assert c.post(f"/payments/{pid}/execute", headers=clerk).status_code == 409
+
+def test_bank_change_verifier_cannot_release_review():
+    manager, controller = auth("meera"), auth("vikram")
+    assert c.post("/vendors/V1", json={"account": "GOOD1"}, headers=manager).status_code == 200
+    assert c.put("/vendors/V1/account", json={"account": "NEW123"}, headers=manager).status_code == 200
+    assert c.post("/vendors/V1/verify", json={"account": "NEW123"}, headers=controller).status_code == 200
+    assert c.post("/policy/approval", json={"new_required": 1}, headers=auth("sam")).status_code == 200
+    clerk = auth("ravi")
+    pid = c.post("/payments", json={"vendor": "V1", "amount": 100}, headers=clerk).json()["payment"]
+    assert c.post(f"/payments/{pid}/approve", headers=auth("anita")).status_code == 200
+    assert c.get(f"/payments/{pid}/decision", headers=clerk).json()["action"] == "REVIEW"
+    assert c.post(f"/payments/{pid}/release", headers=controller).status_code == 403
+    assert c.post(f"/payments/{pid}/release", headers=auth("neha")).status_code == 200
+    assert c.post(f"/payments/{pid}/execute", headers=clerk).status_code == 200
